@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>吃枪子大作战</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a1a;
+    display: flex; justify-content: center; align-items: center;
+    height: 100vh; overflow: hidden;
+    font-family: 'Consolas', 'Courier New', monospace;
+    color: #fff;
+  }
+  #gameWrapper { position: relative; }
+  canvas {
+    display: block; border: 2px solid #333; border-radius: 8px;
+    box-shadow: 0 0 40px rgba(0,150,255,0.3), inset 0 0 40px rgba(0,0,0,0.5);
+  }
+  #ui-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; }
+  #hud {
+    position: absolute; top: 12px; left: 16px; right: 16px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; text-shadow: 0 0 8px rgba(0,0,0,0.8);
+  }
+  .hud-left, .hud-right { display: flex; flex-direction: column; gap: 4px; }
+  .hud-right { align-items: flex-end; }
+  #hud .label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 2px; }
+  #hud .value { font-size: 22px; font-weight: bold; color: #0ff; }
+  #hud .value.score { color: #ff0; }
+  #hud .value.combo { color: #f0f; font-size: 16px; }
+  #hp-bar { width: 200px; height: 14px; background: #333; border-radius: 7px; overflow: hidden; border: 1px solid #555; }
+  #hp-fill { height: 100%; background: linear-gradient(90deg, #f44, #f84, #4f4); border-radius: 7px; transition: width 0.3s; }
+  #startScreen, #gameOverScreen {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    background: rgba(0,0,0,0.85); pointer-events: all; z-index: 10;
+  }
+  #gameOverScreen { display: none; }
+  .screen-title { font-size: 48px; font-weight: bold; color: #0ff; text-shadow: 0 0 30px rgba(0,255,255,0.6); margin-bottom: 16px; }
+  .screen-subtitle { font-size: 16px; color: #aaa; margin-bottom: 8px; text-align: center; line-height: 1.8; }
+  .screen-subtitle span { color: #ff0; }
+  .btn {
+    margin-top: 24px; padding: 14px 48px; font-size: 18px; font-family: inherit;
+    color: #0a0a1a; background: linear-gradient(135deg, #0ff, #0af); border: none;
+    border-radius: 30px; cursor: pointer; font-weight: bold; letter-spacing: 2px;
+    transition: all 0.3s; box-shadow: 0 0 20px rgba(0,255,255,0.4);
+  }
+  .btn:hover { transform: scale(1.05); box-shadow: 0 0 30px rgba(0,255,255,0.7); }
+  .controls-hint { margin-top: 20px; display: flex; gap: 20px; }
+  .key-hint { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .key-icon {
+    width: 40px; height: 40px; background: rgba(255,255,255,0.1);
+    border: 1px solid #555; border-radius: 6px;
+    display: flex; justify-content: center; align-items: center; font-size: 18px; color: #ccc;
+  }
+  .key-label { font-size: 10px; color: #888; }
+  #finalScore { font-size: 64px; color: #ff0; font-weight: bold; text-shadow: 0 0 30px rgba(255,255,0,0.6); margin: 16px 0; }
+  #waveInfo {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    font-size: 36px; color: #ff0; font-weight: bold;
+    text-shadow: 0 0 30px rgba(255,255,0,0.8); opacity: 0;
+    pointer-events: none; transition: opacity 0.5s;
+  }
+  #pauseHint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #555; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="gameWrapper">
+  <canvas id="gameCanvas"></canvas>
+  <div id="ui-overlay">
+    <div id="hud">
+      <div class="hud-left">
+        <div class="label">生命值</div>
+        <div id="hp-bar"><div id="hp-fill" style="width:100%"></div></div>
+        <div class="label" style="margin-top:6px">分数</div>
+        <div class="value score" id="scoreDisplay">0</div>
+        <div class="value combo" id="comboDisplay"></div>
+      </div>
+      <div class="hud-right">
+        <div class="label">波数</div>
+        <div class="value" id="waveDisplay">1</div>
+        <div class="label" style="margin-top:6px">子弹</div>
+        <div class="value" id="bulletsEaten">0 / 0</div>
+      </div>
+    </div>
+    <div id="waveInfo"></div>
+    <div id="pauseHint">WASD移动 | P暂停 | M静音</div>
+  </div>
+  <div id="startScreen">
+    <div class="screen-title">吃枪子大作战</div>
+    <div class="screen-subtitle">
+      敌人疯狂开火！<br>
+      <span style="color:#00ff00">绿色子弹</span> = 血量 &nbsp;|&nbsp;
+      <span style="color:#ffff00">金色子弹</span> = 分数<br>
+      <span style="color:#ff4444">红色子弹</span> = 危险！<br><br>
+      你的战机自动射击，<span>吃到子弹越多连击越高</span>！<br>
+      存活越久，敌人越强！
+    </div>
+    <div class="controls-hint">
+      <div class="key-hint"><div class="key-icon">W</div><div class="key-label">上</div></div>
+      <div class="key-hint"><div class="key-icon">A</div><div class="key-label">左</div></div>
+      <div class="key-hint"><div class="key-icon">S</div><div class="key-label">下</div></div>
+      <div class="key-hint"><div class="key-icon">D</div><div class="key-label">右</div></div>
+    </div>
+    <button class="btn" id="startBtn">开始游戏</button>
+  </div>
+  <div id="gameOverScreen">
+    <div class="screen-title" style="color:#ff4444;">游戏结束</div>
+    <div class="screen-subtitle">你最终的分数</div>
+    <div id="finalScore">0</div>
+    <div class="screen-subtitle" id="gameOverStats"></div>
+    <button class="btn" id="restartBtn">再来一次</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  吃枪子大作战 v2 - 震撼枪声 + 真实子弹
+// ============================================================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 800, H = 600;
+canvas.width = W; canvas.height = H;
+
+// Load player image
+const playerImg = new Image();
+playerImg.src = 'pic/player.png';
+
+// ============================================================
+//  ULTRA AUDIO ENGINE - 震撼枪声合成系统
+// ============================================================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+let muted = false;
+
+// Preload hurt sound source
+const hurtSrc = 'hurt.mp3';
+
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new AudioCtx();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+// 每次受伤创建新的 Audio 实例，允许音效叠加不打断
+function playHurtSound() {
+  if (muted) return;
+  const a = new Audio(hurtSrc);
+  a.volume = 0.8;
+  a.play().catch(() => {});
+  // 播放完毕自动销毁，防止内存泄漏
+  a.onended = () => { a.src = ''; };
+}
+
+function playSound(type) {
+  if (muted || !audioCtx) return;
+  // Sound limiter - prevent too many simultaneous sounds
+  const now = audioCtx.currentTime;
+
+  switch(type) {
+
+    // ====== 玩家手枪 - 震撼出膛（3层叠加：低音冲击 + 火药爆炸 + 金属共鸣）======
+    case 'playerShoot': {
+      // Layer 1: 低频冲击 (子弹出膛 - 气浪推开)
+      const bass = audioCtx.createOscillator();
+      const bassG = audioCtx.createGain();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(180, now);
+      bass.frequency.exponentialRampToValueAtTime(35, now + 0.08);
+      bassG.gain.setValueAtTime(0.3, now);
+      bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      bass.connect(bassG); bassG.connect(audioCtx.destination);
+      bass.start(now); bass.stop(now + 0.1);
+
+      // Layer 2: 噪音冲击 (火药爆炸 - 短促尖锐)
+      const bufSize = audioCtx.sampleRate * 0.04;
+      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 4);
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buf;
+      const noiseG = audioCtx.createGain();
+      noiseG.gain.setValueAtTime(0.35, now);
+      noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 2500;
+      noise.connect(hp); hp.connect(noiseG); noiseG.connect(audioCtx.destination);
+      noise.start(now); noise.stop(now + 0.04);
+
+      // Layer 3: 金属共鸣 (枪管振动 - 清脆余韵)
+      const ring = audioCtx.createOscillator();
+      const ringG = audioCtx.createGain();
+      ring.type = 'triangle';
+      ring.frequency.setValueAtTime(3500, now);
+      ring.frequency.exponentialRampToValueAtTime(1200, now + 0.03);
+      ringG.gain.setValueAtTime(0.06, now);
+      ringG.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      ring.connect(ringG); ringG.connect(audioCtx.destination);
+      ring.start(now); ring.stop(now + 0.06);
+      break;
+    }
+
+    // ====== 敌人步枪 - 低沉沉闷 ======
+    case 'enemyShoot': {
+      // 低频闷响
+      const bass = audioCtx.createOscillator();
+      const bassG = audioCtx.createGain();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(100, now);
+      bass.frequency.exponentialRampToValueAtTime(30, now + 0.12);
+      bassG.gain.setValueAtTime(0.2, now);
+      bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      bass.connect(bassG); bassG.connect(audioCtx.destination);
+      bass.start(now); bass.stop(now + 0.15);
+
+      // 噪音短促
+      const bufSize = audioCtx.sampleRate * 0.04;
+      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 4);
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buf;
+      const noiseG = audioCtx.createGain();
+      noiseG.gain.setValueAtTime(0.25, now);
+      noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      noise.connect(noiseG); noiseG.connect(audioCtx.destination);
+      noise.start(now); noise.stop(now + 0.04);
+      break;
+    }
+
+    // ====== 敌人重炮 - 震撼低音 ======
+    case 'enemyHeavy': {
+      // 超低频冲击波
+      const sub = audioCtx.createOscillator();
+      const subG = audioCtx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(60, now);
+      sub.frequency.exponentialRampToValueAtTime(20, now + 0.3);
+      subG.gain.setValueAtTime(0.5, now);
+      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      sub.connect(subG); subG.connect(audioCtx.destination);
+      sub.start(now); sub.stop(now + 0.35);
+
+      // 厚重噪音
+      const bufSize = audioCtx.sampleRate * 0.12;
+      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 2);
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buf;
+      const noiseG = audioCtx.createGain();
+      noiseG.gain.setValueAtTime(0.4, now);
+      noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      const lp = audioCtx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 1500;
+      noise.connect(lp); lp.connect(noiseG); noiseG.connect(audioCtx.destination);
+      noise.start(now); noise.stop(now + 0.12);
+      break;
+    }
+
+    // ====== 散弹枪 - 超级震撼 ======
+    case 'enemyShotgun': {
+      for (let s = 0; s < 5; s++) {
+        const t = s * 0.008;
+        const bass = audioCtx.createOscillator();
+        const bassG = audioCtx.createGain();
+        bass.type = 'sine';
+        bass.frequency.setValueAtTime(80 + Math.random() * 40, now + t);
+        bass.frequency.exponentialRampToValueAtTime(25, now + t + 0.15);
+        bassG.gain.setValueAtTime(0.3, now + t);
+        bassG.gain.exponentialRampToValueAtTime(0.001, now + t + 0.2);
+        bass.connect(bassG); bassG.connect(audioCtx.destination);
+        bass.start(now + t); bass.stop(now + t + 0.2);
+
+        const bufSize = audioCtx.sampleRate * 0.05;
+        const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 3);
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buf;
+        const noiseG = audioCtx.createGain();
+        noiseG.gain.setValueAtTime(0.2, now + t);
+        noiseG.gain.exponentialRampToValueAtTime(0.001, now + t + 0.05);
+        noise.connect(noiseG); noiseG.connect(audioCtx.destination);
+        noise.start(now + t); noise.stop(now + t + 0.05);
+      }
+      break;
+    }
+
+    // ====== 中弹 - 子弹击中肉体（多层合成：低音冲击 + 噪音撕裂 + 骨骼闷响）======
+    case 'hit': {
+      // Layer 1: 低频冲击 - 拳头打在身上的闷响
+      const thud = audioCtx.createOscillator();
+      const thudG = audioCtx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(120, now);
+      thud.frequency.exponentialRampToValueAtTime(30, now + 0.15);
+      thudG.gain.setValueAtTime(0.4, now);
+      thudG.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      thud.connect(thudG); thudG.connect(audioCtx.destination);
+      thud.start(now); thud.stop(now + 0.18);
+
+      // Layer 2: 噪音撕裂 - 子弹穿透布料/肉体的嘶裂声
+      const tearLen = 0.08;
+      const tearBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * tearLen, audioCtx.sampleRate);
+      const tearData = tearBuf.getChannelData(0);
+      for (let i = 0; i < tearData.length; i++) {
+        tearData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / tearData.length, 2);
+      }
+      const tear = audioCtx.createBufferSource();
+      tear.buffer = tearBuf;
+      const tearG = audioCtx.createGain();
+      tearG.gain.setValueAtTime(0.35, now);
+      tearG.gain.exponentialRampToValueAtTime(0.001, now + tearLen);
+      const tearHP = audioCtx.createBiquadFilter();
+      tearHP.type = 'bandpass'; tearHP.frequency.value = 3000; tearHP.Q.value = 1.5;
+      tear.connect(tearHP); tearHP.connect(tearG); tearG.connect(audioCtx.destination);
+      tear.start(now); tear.stop(now + tearLen);
+
+      // Layer 3: 中频骨骼撞击 - 沉闷的咯噔声
+      const bone = audioCtx.createOscillator();
+      const boneG = audioCtx.createGain();
+      bone.type = 'triangle';
+      bone.frequency.setValueAtTime(280, now);
+      bone.frequency.exponentialRampToValueAtTime(80, now + 0.06);
+      boneG.gain.setValueAtTime(0.15, now);
+      boneG.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      bone.connect(boneG); boneG.connect(audioCtx.destination);
+      bone.start(now); bone.stop(now + 0.1);
+
+      // Layer 4: 高频金属碎片声（子弹变形）
+      const shard = audioCtx.createOscillator();
+      const shardG = audioCtx.createGain();
+      shard.type = 'sawtooth';
+      shard.frequency.setValueAtTime(2200 + Math.random() * 800, now);
+      shard.frequency.exponentialRampToValueAtTime(400, now + 0.03);
+      shardG.gain.setValueAtTime(0.06, now);
+      shardG.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      shard.connect(shardG); shardG.connect(audioCtx.destination);
+      shard.start(now); shard.stop(now + 0.05);
+      break;
+    }
+
+    // ====== 弹壳落地 - 黄铜弹壳弹跳在地面的清脆金属声 ======
+    case 'shellDrop': {
+      const freq = 3000 + Math.random() * 3000;
+      // 叮
+      const t1 = audioCtx.createOscillator();
+      const t1G = audioCtx.createGain();
+      t1.type = 'triangle';
+      t1.frequency.setValueAtTime(freq, now);
+      t1.frequency.exponentialRampToValueAtTime(freq * 0.5, now + 0.03);
+      t1G.gain.setValueAtTime(0.08, now);
+      t1G.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      t1.connect(t1G); t1G.connect(audioCtx.destination);
+      t1.start(now); t1.stop(now + 0.06);
+      // 叮 (回声)
+      const t2 = audioCtx.createOscillator();
+      const t2G = audioCtx.createGain();
+      t2.type = 'sine';
+      t2.frequency.setValueAtTime(freq * 0.8, now + 0.04);
+      t2G.gain.setValueAtTime(0.03, now + 0.04);
+      t2G.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      t2.connect(t2G); t2G.connect(audioCtx.destination);
+      t2.start(now + 0.04); t2.stop(now + 0.12);
+      break;
+    }
+
+    // ====== 子弹击中敌人 - 金属撞击 ======
+    case 'enemyHit': {
+      // 噪音冲击
+      const bufLen = 0.05;
+      const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * bufLen, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + bufLen);
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 2500; bp.Q.value = 2;
+      src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+      src.start(now); src.stop(now + bufLen);
+      // 金属共振
+      const ring = audioCtx.createOscillator();
+      const ringG = audioCtx.createGain();
+      ring.type = 'sine';
+      ring.frequency.setValueAtTime(1800 + Math.random() * 600, now);
+      ring.frequency.exponentialRampToValueAtTime(600, now + 0.04);
+      ringG.gain.setValueAtTime(0.08, now);
+      ringG.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      ring.connect(ringG); ringG.connect(audioCtx.destination);
+      ring.start(now); ring.stop(now + 0.06);
+      break;
+    }
+
+    // ====== 吃到绿色子弹 - 清爽能量注入 ======
+    case 'eatGreen': {
+      // 上升音阶 - 能量充盈感
+      [440, 550, 660].forEach((f, i) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f, now + i * 0.04);
+        g.gain.setValueAtTime(0.12, now + i * 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.12);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now + i * 0.04); o.stop(now + i * 0.04 + 0.12);
+      });
+      // 柔和回响
+      const r = audioCtx.createOscillator();
+      const rG = audioCtx.createGain();
+      r.type = 'sine';
+      r.frequency.setValueAtTime(880, now + 0.08);
+      r.frequency.exponentialRampToValueAtTime(1100, now + 0.2);
+      rG.gain.setValueAtTime(0.05, now + 0.08);
+      rG.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      r.connect(rG); rG.connect(audioCtx.destination);
+      r.start(now + 0.08); r.stop(now + 0.25);
+      break;
+    }
+
+    // ====== 吃到金色子弹 - 华丽大奖 ======
+    case 'eatGold': {
+      // 快速琶音上行
+      [523, 659, 784, 1047, 1319].forEach((f, i) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = i < 3 ? 'sine' : 'triangle';
+        o.frequency.setValueAtTime(f, now + i * 0.05);
+        g.gain.setValueAtTime(0.14, now + i * 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.18);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now + i * 0.05); o.stop(now + i * 0.05 + 0.18);
+      });
+      // 闪烁高音
+      const shimmer = audioCtx.createOscillator();
+      const shimmerG = audioCtx.createGain();
+      shimmer.type = 'sine';
+      shimmer.frequency.setValueAtTime(2093, now + 0.2);
+      shimmerG.gain.setValueAtTime(0.06, now + 0.2);
+      shimmerG.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      shimmer.connect(shimmerG); shimmerG.connect(audioCtx.destination);
+      shimmer.start(now + 0.2); shimmer.stop(now + 0.5);
+      break;
+    }
+
+    // ====== 连击音效 ======
+    case 'combo': {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(660, now);
+      o.frequency.exponentialRampToValueAtTime(1320, now + 0.06);
+      g.gain.setValueAtTime(0.1, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(now); o.stop(now + 0.12);
+      break;
+    }
+
+    // ====== 击杀敌人 - 爆炸轰鸣（低频冲击 + 噪音云 + 金属碎片）======
+    case 'kill': {
+      // 超低频冲击波
+      const sub = audioCtx.createOscillator();
+      const subG = audioCtx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(80, now);
+      sub.frequency.exponentialRampToValueAtTime(15, now + 0.4);
+      subG.gain.setValueAtTime(0.45, now);
+      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      sub.connect(subG); subG.connect(audioCtx.destination);
+      sub.start(now); sub.stop(now + 0.45);
+
+      // 噪音爆炸云
+      const bombLen = 0.2;
+      const bombBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * bombLen, audioCtx.sampleRate);
+      const bombData = bombBuf.getChannelData(0);
+      for (let i = 0; i < bombData.length; i++) {
+        bombData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bombData.length, 1.2);
+      }
+      const bombNoise = audioCtx.createBufferSource();
+      bombNoise.buffer = bombBuf;
+      const bombG = audioCtx.createGain();
+      bombG.gain.setValueAtTime(0.4, now);
+      bombG.gain.exponentialRampToValueAtTime(0.001, now + bombLen);
+      const bombLP = audioCtx.createBiquadFilter();
+      bombLP.type = 'lowpass'; bombLP.frequency.setValueAtTime(3000, now);
+      bombLP.frequency.exponentialRampToValueAtTime(200, now + bombLen);
+      bombNoise.connect(bombLP); bombLP.connect(bombG); bombG.connect(audioCtx.destination);
+      bombNoise.start(now); bombNoise.stop(now + bombLen);
+
+      // 金属碎片飞溅
+      const shard = audioCtx.createOscillator();
+      const shardG = audioCtx.createGain();
+      shard.type = 'sawtooth';
+      shard.frequency.setValueAtTime(3000 + Math.random() * 1000, now);
+      shard.frequency.exponentialRampToValueAtTime(200, now + 0.08);
+      shardG.gain.setValueAtTime(0.08, now);
+      shardG.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      shard.connect(shardG); shardG.connect(audioCtx.destination);
+      shard.start(now); shard.stop(now + 0.1);
+      break;
+    }
+
+    // ====== 新波次 ======
+    case 'wave': {
+      [330, 440, 660].forEach((f, i) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(f, now + i * 0.12);
+        g.gain.setValueAtTime(0.08, now + i * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.2);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now + i * 0.12); o.stop(now + i * 0.12 + 0.2);
+      });
+      break;
+    }
+
+    // ====== 游戏结束 ======
+    case 'gameover': {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(400, now);
+      o.frequency.exponentialRampToValueAtTime(40, now + 1.0);
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(now); o.stop(now + 1.0);
+
+      const bufSize = audioCtx.sampleRate * 0.5;
+      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.2);
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buf;
+      const noiseG = audioCtx.createGain();
+      noiseG.gain.setValueAtTime(0.3, now);
+      noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      const lp = audioCtx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 800;
+      noise.connect(lp); lp.connect(noiseG); noiseG.connect(audioCtx.destination);
+      noise.start(now); noise.stop(now + 0.5);
+      break;
+    }
+  }
+}
+
+// ============================================================
+//  Color Helper
+// ============================================================
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1,3), 16);
+  const g = parseInt(hex.slice(3,5), 16);
+  const b = parseInt(hex.slice(5,7), 16);
+  return `rgba(${r},${g},${b},${alpha / 255})`;
+}
+
+// ============================================================
+//  Particle System
+// ============================================================
+class Particle {
+  constructor(x, y, color, vx, vy, life, size, gravity) {
+    this.x = x; this.y = y; this.color = color;
+    this.vx = vx; this.vy = vy;
+    this.life = life; this.maxLife = life;
+    this.size = size || 3;
+    this.gravity = gravity || 0;
+  }
+  update(dt) {
+    this.x += this.vx * dt;
+    this.y += this.vy * dt + this.gravity * dt;
+    this.life -= dt;
+    this.vx *= 0.98;
+  }
+  draw(ctx) {
+    const a = Math.max(0, this.life / this.maxLife);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size * a, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+const particles = [];
+function spawnParticles(x, y, color, count, speed, life, gravity) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = Math.random() * speed;
+    particles.push(new Particle(
+      x, y, color,
+      Math.cos(angle) * spd, Math.sin(angle) * spd,
+      life || 0.6, 2 + Math.random() * 3, gravity || 0
+    ));
+  }
+}
+
+// ============================================================
+//  Shell Casing System - 弹壳
+// ============================================================
+class ShellCasing {
+  constructor(x, y, angle) {
+    this.x = x; this.y = y;
+    const spread = (Math.random() - 0.5) * 1.5;
+    this.vx = Math.cos(angle - Math.PI/2) * (80 + Math.random() * 60) + Math.cos(angle) * spread * 40;
+    this.vy = Math.sin(angle - Math.PI/2) * (80 + Math.random() * 60) + Math.sin(angle) * spread * 40;
+    this.rot = Math.random() * Math.PI * 2;
+    this.rotSpeed = (Math.random() - 0.5) * 20;
+    this.life = 1.5;
+    this.size = 3;
+    this.bounces = 0;
+  }
+  update(dt) {
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.vy += 400 * dt; // gravity
+    this.vx *= 0.97;
+    this.rot += this.rotSpeed * dt;
+    this.life -= dt;
+
+    // Bounce off floor
+    if (this.y > H - 5 && this.bounces < 3) {
+      this.y = H - 5;
+      this.vy *= -0.4;
+      this.vx *= 0.6;
+      this.bounces++;
+      playSound('shellDrop');
+    }
+  }
+  draw(ctx) {
+    const a = Math.max(0, this.life / this.maxLife);
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    // Brass casing
+    const grad = ctx.createLinearGradient(-this.size, -1.5, -this.size, 1.5);
+    grad.addColorStop(0, '#d4a84b');
+    grad.addColorStop(0.5, '#f0d060');
+    grad.addColorStop(1, '#b08030');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-this.size, -1.5, this.size * 2, 3);
+    // Tip
+    ctx.fillStyle = '#888';
+    ctx.fillRect(this.size - 1, -1, 2, 2);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+}
+const shellCasings = [];
+
+// ============================================================
+//  Muzzle Flash - 枪口火焰
+// ============================================================
+class MuzzleFlash {
+  constructor(x, y, angle) {
+    this.x = x; this.y = y;
+    this.angle = angle;
+    this.life = 0.06;
+    this.maxLife = 0.06;
+    this.size = 12 + Math.random() * 8;
+  }
+  update(dt) { this.life -= dt; }
+  draw(ctx) {
+    const a = Math.max(0, this.life / this.maxLife);
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    // Bright core
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, this.size);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.2, 'rgba(255,220,100,0.7)');
+    g.addColorStop(0.5, 'rgba(255,120,20,0.4)');
+    g.addColorStop(1, 'rgba(255,60,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-this.size, -this.size * 0.6, this.size * 2, this.size * 1.2);
+
+    // Spikes
+    ctx.strokeStyle = 'rgba(255,200,50,' + (a * 0.8) + ')';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const sx = this.size * 0.3 + Math.random() * this.size * 0.5;
+      const sy = (Math.random() - 0.5) * this.size * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(this.size * 0.3, sy);
+      ctx.lineTo(sx + this.size * 0.5, sy + (Math.random() - 0.5) * 6);
+      ctx.stroke();
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+}
+const muzzleFlashes = [];
+
+// ============================================================
+//  Floating Text
+// ============================================================
+const floatingTexts = [];
+class FloatingText {
+  constructor(x, y, text, color, size) {
+    this.x = x; this.y = y; this.text = text; this.color = color;
+    this.size = size || 20; this.life = 1.0; this.vy = -80;
+  }
+  update(dt) { this.y += this.vy * dt; this.vy *= 0.95; this.life -= dt; }
+  draw(ctx) {
+    ctx.globalAlpha = Math.max(0, this.life);
+    ctx.fillStyle = this.color;
+    ctx.font = `bold ${this.size}px Consolas, monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(this.text, this.x, this.y);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ============================================================
+//  Impact Spark - 击中火花
+// ============================================================
+function spawnImpactSpark(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = 100 + Math.random() * 300;
+    particles.push(new Particle(
+      x, y, color,
+      Math.cos(angle) * spd, Math.sin(angle) * spd,
+      0.2 + Math.random() * 0.3, 1 + Math.random() * 2, 0
+    ));
+  }
+  // Hot core flash
+  particles.push(new Particle(x, y, '#ffffff', 0, 0, 0.1, 6, 0));
+}
+
+// ============================================================
+//  Game State
+// ============================================================
+let state = 'menu';
+let score = 0, combo = 0, maxCombo = 0;
+let totalEaten = 0, totalBullets = 0;
+let wave = 1, waveTimer = 0, waveInterval = 22;
+let gameTime = 0;
+let shakeX = 0, shakeY = 0, shakeIntensity = 0;
+let spawnTimer = 0;
+
+// Player
+const player = {
+  x: W / 2, y: H / 2,
+  size: 18, speed: 280,
+  hp: 100, maxHp: 100,
+  invincible: 0, trail: [],
+  // Shooting
+  shootTimer: 0,
+  shootInterval: 0.12, // fire rate
+  shootAngle: -Math.PI / 2 // shoot upward
+};
+
+// Player bullets
+const playerBullets = [];
+
+// Input
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === 'p') {
+    state = state === 'playing' ? 'paused' : state === 'paused' ? 'playing' : state;
+  }
+  if (e.key.toLowerCase() === 'm') muted = !muted;
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+// Enemies & Enemy bullets
+const enemies = [];
+const bullets = [];
+
+// ============================================================
+//  Player Bullet - 真实子弹
+// ============================================================
+class PlayerBullet {
+  constructor(x, y, angle) {
+    this.x = x; this.y = y;
+    this.angle = angle;
+    const speed = 800;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.life = 1;
+    this.damage = 15;
+    this.trail = [];
+    this.length = 10;
+  }
+  update(dt) {
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 6) this.trail.shift();
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    if (this.y < -20 || this.y > H + 20 || this.x < -20 || this.x > W + 20) {
+      this.life = 0;
+    }
+  }
+  draw(ctx) {
+    // Tracer trail
+    for (let i = 0; i < this.trail.length; i++) {
+      const t = i / this.trail.length;
+      ctx.globalAlpha = t * 0.4;
+      ctx.strokeStyle = '#ffaa00';
+      ctx.lineWidth = 2 * t;
+      ctx.beginPath();
+      ctx.moveTo(this.trail[i].x, this.trail[i].y);
+      const ti = i + 1 < this.trail.length ? i + 1 : i;
+      ctx.lineTo(this.trail[ti].x, this.trail[ti].y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    // --- Realistic bullet shape ---
+    // Brass casing
+    const casGrad = ctx.createLinearGradient(0, -2.5, 0, 2.5);
+    casGrad.addColorStop(0, '#d4a84b');
+    casGrad.addColorStop(0.3, '#f0d060');
+    casGrad.addColorStop(0.7, '#c89030');
+    casGrad.addColorStop(1, '#a07020');
+    ctx.fillStyle = casGrad;
+    ctx.fillRect(-this.length * 0.4, -2.5, this.length * 0.4, 5);
+
+    // Copper tip
+    const tipGrad = ctx.createLinearGradient(0, -2, 0, 2);
+    tipGrad.addColorStop(0, '#dd6633');
+    tipGrad.addColorStop(0.3, '#ee8855');
+    tipGrad.addColorStop(0.7, '#cc5522');
+    tipGrad.addColorStop(1, '#993311');
+    ctx.fillStyle = tipGrad;
+    ctx.beginPath();
+    ctx.moveTo(this.length * 0.6, -2.5);
+    ctx.lineTo(this.length * 0.6, 2.5);
+    ctx.lineTo(this.length, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Casing body
+    ctx.fillStyle = '#c89030';
+    ctx.fillRect(-this.length * 0.4, -2.5, this.length, 5);
+
+    // Rim
+    ctx.fillStyle = '#a07020';
+    ctx.fillRect(-this.length * 0.5, -3, 2, 6);
+
+    // Highlight
+    ctx.fillStyle = 'rgba(255,255,200,0.4)';
+    ctx.fillRect(-this.length * 0.3, -2, this.length * 0.7, 1.5);
+
+    ctx.restore();
+
+    // Hot glow at tip
+    const tipX = this.x + Math.cos(this.angle) * this.length * 0.5;
+    const tipY = this.y + Math.sin(this.angle) * this.length * 0.5;
+    const glow = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, 6);
+    glow.addColorStop(0, 'rgba(255,200,50,0.6)');
+    glow.addColorStop(1, 'rgba(255,100,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(tipX - 6, tipY - 6, 12, 12);
+  }
+}
+
+// ============================================================
+//  Enemy Bullet - 真实敌弹
+// ============================================================
+class EnemyBullet {
+  constructor(x, y, vx, vy, type, size) {
+    this.x = x; this.y = y;
+    this.vx = vx; this.vy = vy;
+    this.type = type || 'red';
+    this.size = size || 8;
+    this.life = 1;
+    this.trail = [];
+    this.angle = Math.atan2(vy, vx);
+    // Edible bullets slow
+    if (this.type === 'green' || this.type === 'gold') {
+      this.vx *= 0.6; this.vy *= 0.6;
+    }
+  }
+  update(dt) {
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.angle = Math.atan2(this.vy, this.vx);
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 6) this.trail.shift();
+    if (this.x < -50 || this.x > W+50 || this.y < -50 || this.y > H+50) this.life = 0;
+  }
+  draw(ctx) {
+    const colorMap = {
+      red:   { casing: '#888888', tip: '#ff3333', glow: 'rgba(255,50,50,0.5)', tracer: '#ff4444' },
+      green: { casing: '#888888', tip: '#00cc00', glow: 'rgba(0,255,0,0.5)', tracer: '#00ff00' },
+      gold:  { casing: '#d4a84b', tip: '#ffdd00', glow: 'rgba(255,255,0,0.6)', tracer: '#ffff00' }
+    };
+    const c = colorMap[this.type] || colorMap.red;
+
+    // Tracer trail
+    for (let i = 0; i < this.trail.length; i++) {
+      const t = i / this.trail.length;
+      ctx.globalAlpha = t * 0.3;
+      ctx.strokeStyle = c.tracer;
+      ctx.lineWidth = 2 * t;
+      ctx.beginPath();
+      ctx.moveTo(this.trail[i].x, this.trail[i].y);
+      const ti = Math.min(i + 1, this.trail.length - 1);
+      ctx.lineTo(this.trail[ti].x, this.trail[ti].y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Glow
+    const glow = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size * 2);
+    glow.addColorStop(0, c.glow);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(this.x - this.size*2, this.y - this.size*2, this.size*4, this.size*4);
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+
+    // Casings for red bullets
+    if (this.type === 'red') {
+      // Brass casing
+      ctx.fillStyle = '#999';
+      ctx.fillRect(-6, -2.5, 8, 5);
+      // Red tip
+      ctx.fillStyle = c.tip;
+      ctx.beginPath();
+      ctx.moveTo(2, -2.5);
+      ctx.lineTo(2, 2.5);
+      ctx.lineTo(this.size, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillRect(-5, -2, 7, 1.5);
+    } else if (this.type === 'gold') {
+      // Gold bullet with star
+      ctx.fillStyle = '#d4a84b';
+      ctx.fillRect(-5, -3, 10, 6);
+      ctx.fillStyle = c.tip;
+      ctx.beginPath();
+      ctx.moveTo(5, -3);
+      ctx.lineTo(5, 3);
+      ctx.lineTo(this.size + 2, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Sparkle
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-2, -1, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Green diamond
+      ctx.fillStyle = c.tip;
+      ctx.beginPath();
+      ctx.moveTo(-this.size * 0.3, -3);
+      ctx.lineTo(this.size * 0.7, 0);
+      ctx.lineTo(-this.size * 0.3, 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+// ============================================================
+//  Enemy
+// ============================================================
+class Enemy {
+  constructor(type) {
+    this.type = type || 'basic';
+    const side = Math.floor(Math.random() * 4);
+    switch(side) {
+      case 0: this.x = -30; this.y = Math.random() * H; break;
+      case 1: this.x = W+30; this.y = Math.random() * H; break;
+      case 2: this.x = Math.random() * W; this.y = -30; break;
+      case 3: this.x = Math.random() * W; this.y = H+30; break;
+    }
+    const w = wave; // shorthand
+    switch(this.type) {
+      case 'basic':
+        this.size = 20; this.hp = 8 + w; this.maxHp = this.hp; this.color = '#ff4444';
+        this.speed = 70 + w * 8; this.shootInterval = Math.max(0.6, 1.8 - w * 0.08);
+        this.score = 100; this.damage = 15;
+        this.gunType = 'enemyShoot';
+        break;
+      case 'fast':
+        this.size = 14; this.hp = 4 + Math.floor(w/2); this.maxHp = this.hp; this.color = '#ff8844';
+        this.speed = 160 + w * 12; this.shootInterval = Math.max(0.5, 2.0 - w * 0.08);
+        this.score = 75; this.damage = 10;
+        this.gunType = 'enemyShoot';
+        break;
+      case 'tank':
+        this.size = 32; this.hp = 20 + w * 5; this.maxHp = this.hp;
+        this.color = '#aa4444';
+        this.speed = 40 + w * 4; this.shootInterval = Math.max(0.5, 1.5 - w * 0.06);
+        this.score = 300; this.damage = 30;
+        this.gunType = 'enemyHeavy';
+        break;
+      case 'spinner':
+        this.size = 24; this.hp = 10 + w * 2; this.maxHp = this.hp; this.color = '#ff00ff';
+        this.speed = 80 + w * 5; this.shootInterval = Math.max(0.15, 0.35 - w * 0.01);
+        this.score = 250; this.damage = 15;
+        this.spinAngle = 0;
+        this.gunType = 'enemyShotgun';
+        break;
+      case 'sniper':
+        this.size = 18; this.hp = 6 + w; this.maxHp = this.hp; this.color = '#ff0066';
+        this.speed = 30 + w * 2; this.shootInterval = Math.max(0.4, 1.5 - w * 0.08);
+        this.score = 200; this.damage = 20;
+        this.gunType = 'enemyHeavy';
+        break;
+      case 'berserker':
+        this.size = 16; this.hp = 3; this.maxHp = 3; this.color = '#ff6600';
+        this.speed = 200 + w * 15; this.shootInterval = 999; // doesn't shoot
+        this.score = 150; this.damage = 40;
+        this.gunType = 'enemyShoot';
+        break;
+    }
+    this.shootTimer = Math.random() * this.shootInterval;
+    this.angle = 0;
+    this.life = 1;
+  }
+
+  update(dt) {
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist > 1) {
+      this.x += (dx/dist) * this.speed * dt;
+      this.y += (dy/dist) * this.speed * dt;
+    }
+    this.angle += dt * 2;
+    this.x = Math.max(-60, Math.min(W+60, this.x));
+    this.y = Math.max(-60, Math.min(H+60, this.y));
+
+    this.shootTimer -= dt;
+    if (this.shootTimer <= 0) {
+      this.shoot();
+      this.shootTimer = this.shootInterval;
+    }
+  }
+
+  shoot() {
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+    const shootAngle = Math.atan2(dy, dx);
+    const bSpeed = 180 + wave * 15;
+
+    // Muzzle flash for enemy
+    muzzleFlashes.push(new MuzzleFlash(this.x, this.y, shootAngle));
+    playSound(this.gunType);
+
+    if (this.type === 'spinner') {
+      // 8-way spinning bullet hell
+      this.spinAngle += 0.5;
+      const count = 8 + Math.floor(wave / 2);
+      for (let i = 0; i < count; i++) {
+        const a = this.spinAngle + (i * Math.PI * 2 / count);
+        bullets.push(new EnemyBullet(
+          this.x, this.y,
+          Math.cos(a) * bSpeed * 0.7, Math.sin(a) * bSpeed * 0.7,
+          'red', 8
+        ));
+      }
+    } else if (this.type === 'sniper') {
+      // 3-fast burst aimed precisely
+      for (let s = 0; s < 3; s++) {
+        const sp = (s - 1) * 0.08;
+        bullets.push(new EnemyBullet(
+          this.x, this.y,
+          Math.cos(shootAngle + sp) * bSpeed * 1.5, Math.sin(shootAngle + sp) * bSpeed * 1.5,
+          'red', 10
+        ));
+      }
+    } else if (this.type === 'tank') {
+      // 5-way spread + center
+      bullets.push(new EnemyBullet(
+        this.x, this.y,
+        Math.cos(shootAngle) * bSpeed, Math.sin(shootAngle) * bSpeed,
+        'red', 12
+      ));
+      for (let s = -2; s <= 2; s++) {
+        if (s === 0) continue;
+        const sp = s * 0.25;
+        bullets.push(new EnemyBullet(
+          this.x, this.y,
+          Math.cos(shootAngle+sp)*bSpeed*0.9, Math.sin(shootAngle+sp)*bSpeed*0.9,
+          'red', 10
+        ));
+      }
+    } else if (this.type === 'fast') {
+      // 2-bullet V pattern
+      for (let s = -1; s <= 1; s += 2) {
+        const sp = s * 0.2;
+        bullets.push(new EnemyBullet(
+          this.x, this.y,
+          Math.cos(shootAngle+sp)*bSpeed, Math.sin(shootAngle+sp)*bSpeed,
+          'red', 8
+        ));
+      }
+    } else {
+      // basic: 2 parallel bullets
+      bullets.push(new EnemyBullet(
+        this.x, this.y,
+        Math.cos(shootAngle) * bSpeed, Math.sin(shootAngle) * bSpeed,
+        'red', 10
+      ));
+      bullets.push(new EnemyBullet(
+        this.x, this.y,
+        Math.cos(shootAngle + 0.12) * bSpeed * 0.95, Math.sin(shootAngle + 0.12) * bSpeed * 0.95,
+        'red', 8
+      ));
+    }
+    totalBullets++;
+    // Bullet cap to prevent lag
+    if (bullets.length > 400) {
+      bullets.splice(0, bullets.length - 300);
+    }
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    // Glow
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.size * 1.5);
+    grad.addColorStop(0, hexToRgba(this.color, 0x44));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-this.size*1.5, -this.size*1.5, this.size*3, this.size*3);
+
+    // Body
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    if (this.type === 'tank') {
+      for (let i = 0; i < 6; i++) {
+        const a = this.angle + i * Math.PI / 3;
+        ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a)*this.size, Math.sin(a)*this.size);
+      }
+      ctx.closePath();
+    } else if (this.type === 'spinner') {
+      for (let i = 0; i < 5; i++) {
+        const a = this.angle + i * Math.PI * 2 / 5;
+        const r = i % 2 === 0 ? this.size : this.size * 0.5;
+        ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a)*r, Math.sin(a)*r);
+      }
+      ctx.closePath();
+    } else {
+      ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Gun barrel indicator
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const gunAngle = Math.atan2(dy, dx);
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(gunAngle) * this.size * 0.5, Math.sin(gunAngle) * this.size * 0.5);
+    ctx.lineTo(Math.cos(gunAngle) * (this.size + 8), Math.sin(gunAngle) * (this.size + 8));
+    ctx.stroke();
+
+    // HP bar
+    if (this.maxHp > 1) {
+      const barW = this.size * 2;
+      const barH = 4;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(-barW/2, -this.size - 10, barW, barH);
+      ctx.fillStyle = '#00ff00';
+      ctx.fillRect(-barW/2, -this.size - 10, barW * (this.hp / this.maxHp), barH);
+    }
+
+    ctx.restore();
+  }
+}
+
+// ============================================================
+//  Background
+// ============================================================
+const stars = [];
+for (let i = 0; i < 120; i++) {
+  stars.push({
+    x: Math.random() * W, y: Math.random() * H,
+    size: Math.random() * 2 + 0.5,
+    speed: Math.random() * 30 + 10,
+    brightness: Math.random()
+  });
+}
+
+function drawBackground() {
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#0a0a2e');
+  grad.addColorStop(1, '#0a0a1a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  for (const s of stars) {
+    s.y += s.speed * (1/60);
+    s.brightness += (Math.random() - 0.5) * 0.3;
+    s.brightness = Math.max(0.2, Math.min(1, s.brightness));
+    if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
+    ctx.fillStyle = `rgba(255,255,255,${s.brightness * 0.7})`;
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  }
+
+  ctx.strokeStyle = 'rgba(0,100,200,0.04)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+}
+
+// ============================================================
+//  Spawn System
+// ============================================================
+function spawnGreenBullet() {
+  const side = Math.floor(Math.random() * 4);
+  let x, y, vx, vy;
+  const speed = 60 + Math.random() * 40;
+  switch(side) {
+    case 0: x = -10; y = Math.random() * H; vx = speed; vy = (Math.random()-0.5)*speed*0.5; break;
+    case 1: x = W+10; y = Math.random() * H; vx = -speed; vy = (Math.random()-0.5)*speed*0.5; break;
+    case 2: x = Math.random() * W; y = -10; vx = (Math.random()-0.5)*speed*0.5; vy = speed; break;
+    case 3: x = Math.random() * W; y = H+10; vx = (Math.random()-0.5)*speed*0.5; vy = -speed; break;
+  }
+  const type = Math.random() < 0.3 ? 'gold' : 'green';
+  bullets.push(new EnemyBullet(x, y, vx, vy, type, type === 'gold' ? 10 : 8));
+}
+
+function spawnWave() {
+  wave++;
+  waveTimer = Math.max(10, waveInterval - wave * 0.8); // waves get faster
+  playSound('wave');
+  const waveEl = document.getElementById('waveInfo');
+  waveEl.textContent = `\u7B2C ${wave} \u6CE2`;
+  waveEl.style.opacity = '1';
+  setTimeout(() => { waveEl.style.opacity = '0'; }, 2000);
+
+  // Much more enemies per wave
+  const count = 3 + Math.floor(wave * 1.8);
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      if (state !== 'playing') return;
+      const types = ['basic', 'basic', 'basic', 'fast', 'fast'];
+      if (wave >= 2) types.push('tank');
+      if (wave >= 3) types.push('spinner', 'sniper');
+      if (wave >= 4) types.push('berserker', 'berserker');
+      if (wave >= 6) { types.push('tank', 'spinner'); }
+      if (wave >= 8) { types.push('berserker', 'berserker', 'sniper'); }
+      if (wave >= 10) { types.push('tank', 'tank', 'spinner'); }
+      enemies.push(new Enemy(types[Math.floor(Math.random() * types.length)]));
+    }, i * 300); // faster spawn interval
+  }
+}
+
+// ============================================================
+//  Game Logic
+// ============================================================
+let lastTime = 0;
+
+function resetGame() {
+  player.x = W/2; player.y = H/2;
+  player.hp = 100; player.maxHp = 100;
+  player.invincible = 0; player.trail = [];
+  player.shootTimer = 0;
+  score = 0; combo = 0; maxCombo = 0;
+  totalEaten = 0; totalBullets = 0;
+  wave = 1;   waveTimer = 5; // first wave comes quickly
+  gameTime = 0; spawnTimer = 0;
+  enemies.length = 0; bullets.length = 0;
+  particles.length = 0; floatingTexts.length = 0;
+  playerBullets.length = 0;
+  shellCasings.length = 0; muzzleFlashes.length = 0;
+  shakeX = 0; shakeY = 0; shakeIntensity = 0;
+
+  for (let i = 0; i < 5; i++) enemies.push(new Enemy('basic'));
+}
+
+function gameUpdate(dt) {
+  gameTime += dt;
+  waveTimer -= dt;
+  if (waveTimer <= 0) spawnWave();
+
+  // --- Player movement ---
+  let mx = 0, my = 0;
+  if (keys['w'] || keys['arrowup']) my -= 1;
+  if (keys['s'] || keys['arrowdown']) my += 1;
+  if (keys['a'] || keys['arrowleft']) mx -= 1;
+  if (keys['d'] || keys['arrowright']) mx += 1;
+  if (mx !== 0 && my !== 0) { mx *= 0.707; my *= 0.707; }
+  player.x += mx * player.speed * dt;
+  player.y += my * player.speed * dt;
+  player.x = Math.max(player.size, Math.min(W - player.size, player.x));
+  player.y = Math.max(player.size, Math.min(H - player.size, player.y));
+
+  // Trail
+  if (mx !== 0 || my !== 0) player.trail.push({ x: player.x, y: player.y, life: 0.3 });
+  for (let i = player.trail.length - 1; i >= 0; i--) {
+    player.trail[i].life -= dt;
+    if (player.trail[i].life <= 0) player.trail.splice(i, 1);
+  }
+
+  if (player.invincible > 0) player.invincible -= dt;
+
+  // --- Player auto-shoot ---
+  player.shootTimer -= dt;
+  if (player.shootTimer <= 0) {
+    player.shootTimer = player.shootInterval;
+    // Find nearest enemy to aim at
+    let targetAngle = -Math.PI / 2; // default: shoot up
+    let minDist = Infinity;
+    for (const e of enemies) {
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const d = Math.sqrt(dx*dx + dy*dy);
+      if (d < minDist) { minDist = d; targetAngle = Math.atan2(dy, dx); }
+    }
+    // Also aim at nearest red bullet
+    for (const b of bullets) {
+      if (b.type === 'red') {
+        const dx = b.x - player.x;
+        const dy = b.y - player.y;
+        const d = Math.sqrt(dx*dx + dy*dy);
+        if (d < minDist * 0.5) { minDist = d * 0.5; targetAngle = Math.atan2(dy, dx); }
+      }
+    }
+
+    player.shootAngle = targetAngle;
+    const muzzleX = player.x + Math.cos(targetAngle) * player.size;
+    const muzzleY = player.y + Math.sin(targetAngle) * player.size;
+
+    playerBullets.push(new PlayerBullet(muzzleX, muzzleY, targetAngle));
+    muzzleFlashes.push(new MuzzleFlash(muzzleX, muzzleY, targetAngle));
+
+    // Shell casing
+    const shellAngle = targetAngle + Math.PI; // eject backward
+    shellCasings.push(new ShellCasing(
+      player.x + Math.cos(shellAngle) * 5,
+      player.y + Math.sin(shellAngle) * 5,
+      shellAngle
+    ));
+
+    playSound('playerShoot');
+
+    // Tiny screen shake
+    shakeIntensity = Math.max(shakeIntensity, 1.5);
+  }
+
+  // --- Spawn edible bullets ---
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
+    spawnGreenBullet();
+    spawnTimer = 1.2 - Math.min(wave * 0.05, 0.7);
+  }
+
+  // --- Update enemies ---
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    enemies[i].update(dt);
+    if (enemies[i].life <= 0) enemies.splice(i, 1);
+  }
+
+  // --- Update player bullets ---
+  for (let i = playerBullets.length - 1; i >= 0; i--) {
+    const b = playerBullets[i];
+    b.update(dt);
+    if (b.life <= 0) { playerBullets.splice(i, 1); continue; }
+
+    // Hit enemies
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      const e = enemies[j];
+      const dx = b.x - e.x;
+      const dy = b.y - e.y;
+      if (Math.sqrt(dx*dx + dy*dy) < e.size + 5) {
+        e.hp -= b.damage;
+        b.life = 0;
+        spawnImpactSpark(b.x, b.y, '#ffaa00', 6);
+        playSound('enemyHit');
+
+        if (e.hp <= 0) {
+          e.life = 0;
+          score += e.score;
+          spawnParticles(e.x, e.y, e.color, 25, 300, 0.7);
+          spawnParticles(e.x, e.y, '#ffaa00', 10, 200, 0.5);
+          spawnParticles(e.x, e.y, '#ffffff', 5, 150, 0.3);
+          floatingTexts.push(new FloatingText(e.x, e.y, `+${e.score}`, '#ffff00', 24));
+          playSound('kill');
+          shakeIntensity = Math.max(shakeIntensity, 5);
+
+          // Berserker death explosion - sprays bullets in all directions!
+          if (e.type === 'berserker') {
+            playSound('enemyHeavy');
+            shakeIntensity = Math.max(shakeIntensity, 10);
+            for (let k = 0; k < 12; k++) {
+              const a = (k / 12) * Math.PI * 2;
+              bullets.push(new EnemyBullet(
+                e.x, e.y, Math.cos(a) * 200, Math.sin(a) * 200, 'red', 8
+              ));
+            }
+            totalBullets += 12;
+          }
+          // Tank death also sprays
+          if (e.type === 'tank') {
+            playSound('enemyShotgun');
+            shakeIntensity = Math.max(shakeIntensity, 8);
+            for (let k = 0; k < 8; k++) {
+              const a = Math.random() * Math.PI * 2;
+              bullets.push(new EnemyBullet(
+                e.x, e.y, Math.cos(a) * 160, Math.sin(a) * 160, 'red', 10
+              ));
+            }
+            totalBullets += 8;
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  // --- Update enemy bullets ---
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.update(dt);
+    if (b.life <= 0) { bullets.splice(i, 1); continue; }
+
+    const dx = b.x - player.x;
+    const dy = b.y - player.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+
+    if (dist < player.size + b.size) {
+      if (b.type === 'red') {
+        if (player.invincible <= 0) {
+          player.hp -= 10;
+          player.invincible = 0.3;
+          combo = 0;
+          playHurtSound();
+          spawnParticles(b.x, b.y, '#ff4444', 12, 200, 0.5);
+          shakeIntensity = Math.max(shakeIntensity, 8);
+          floatingTexts.push(new FloatingText(player.x, player.y - 30, '-10 HP', '#ff4444', 18));
+          if (player.hp <= 0) { gameOver(); return; }
+        }
+        bullets.splice(i, 1);
+      } else if (b.type === 'green') {
+        player.hp = Math.min(player.maxHp, player.hp + 5);
+        totalEaten++; combo++;
+        maxCombo = Math.max(maxCombo, combo);
+        const pts = 50 * Math.min(combo, 10);
+        score += pts;
+        playSound('eatGreen');
+        spawnParticles(b.x, b.y, '#00ff00', 8, 150, 0.4);
+        floatingTexts.push(new FloatingText(b.x, b.y - 20, `+${pts}`, '#00ff00', 16 + combo));
+        if (combo >= 5) playSound('combo');
+        bullets.splice(i, 1);
+      } else if (b.type === 'gold') {
+        totalEaten++; combo++;
+        maxCombo = Math.max(maxCombo, combo);
+        const pts = 150 * Math.min(combo, 10);
+        score += pts;
+        player.hp = Math.min(player.maxHp, player.hp + 2);
+        playSound('eatGold');
+        spawnParticles(b.x, b.y, '#ffff00', 15, 250, 0.6);
+        spawnParticles(b.x, b.y, '#ffffff', 8, 200, 0.4);
+        floatingTexts.push(new FloatingText(b.x, b.y - 20, `+${pts}`, '#ffff00', 20 + combo));
+        if (combo >= 5) playSound('combo');
+        bullets.splice(i, 1);
+      }
+    }
+  }
+
+  // --- Player collision with enemies ---
+  for (const enemy of enemies) {
+    const dx = player.x - enemy.x;
+    const dy = player.y - enemy.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < player.size + enemy.size && player.invincible <= 0) {
+      player.hp -= enemy.damage;
+      player.invincible = 0.5;
+      combo = 0;
+      playHurtSound();
+      spawnParticles(player.x, player.y, '#ff8844', 15, 250, 0.5);
+      shakeIntensity = Math.max(shakeIntensity, 12);
+      floatingTexts.push(new FloatingText(player.x, player.y - 30, `-${enemy.damage} HP`, '#ff4444', 20));
+      if (dist > 0) {
+        player.x += (dx/dist) * 100;
+        player.y += (dy/dist) * 100;
+        player.x = Math.max(player.size, Math.min(W-player.size, player.x));
+        player.y = Math.max(player.size, Math.min(H-player.size, player.y));
+      }
+      enemy.hp -= 3;
+      if (enemy.hp <= 0) {
+        enemy.life = 0;
+        score += enemy.score;
+        spawnParticles(enemy.x, enemy.y, enemy.color, 20, 300, 0.7);
+        floatingTexts.push(new FloatingText(enemy.x, enemy.y, `+${enemy.score}`, '#ffff00', 22));
+        playSound('kill');
+        shakeIntensity = Math.max(shakeIntensity, 6);
+        // Death explosion bullets
+        if (enemy.type === 'berserker') {
+          playSound('enemyHeavy');
+          shakeIntensity = Math.max(shakeIntensity, 10);
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2;
+            bullets.push(new EnemyBullet(enemy.x, enemy.y, Math.cos(a)*200, Math.sin(a)*200, 'red', 8));
+          }
+        }
+        if (enemy.type === 'tank') {
+          playSound('enemyShotgun');
+          for (let k = 0; k < 8; k++) {
+            const a = Math.random() * Math.PI * 2;
+            bullets.push(new EnemyBullet(enemy.x, enemy.y, Math.cos(a)*160, Math.sin(a)*160, 'red', 10));
+          }
+        }
+      }
+      if (player.hp <= 0) { gameOver(); return; }
+    }
+  }
+
+  // --- Update effects ---
+  for (let i = particles.length - 1; i >= 0; i--) {
+    particles[i].update(dt);
+    if (particles[i].life <= 0) particles.splice(i, 1);
+  }
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    floatingTexts[i].update(dt);
+    if (floatingTexts[i].life <= 0) floatingTexts.splice(i, 1);
+  }
+  for (let i = shellCasings.length - 1; i >= 0; i--) {
+    shellCasings[i].update(dt);
+    if (shellCasings[i].life <= 0) shellCasings.splice(i, 1);
+  }
+  for (let i = muzzleFlashes.length - 1; i >= 0; i--) {
+    muzzleFlashes[i].update(dt);
+    if (muzzleFlashes[i].life <= 0) muzzleFlashes.splice(i, 1);
+  }
+
+  // Screen shake
+  if (shakeIntensity > 0.1) {
+    shakeX = (Math.random() - 0.5) * shakeIntensity;
+    shakeY = (Math.random() - 0.5) * shakeIntensity;
+    shakeIntensity *= 0.88;
+  } else {
+    shakeX = 0; shakeY = 0; shakeIntensity = 0;
+  }
+
+  score += Math.floor(dt * 10);
+}
+
+// ============================================================
+//  Draw
+// ============================================================
+function gameDraw() {
+  ctx.save();
+  ctx.translate(shakeX, shakeY);
+
+  drawBackground();
+
+  // Bullets (edible + enemy red)
+  for (const b of bullets) b.draw(ctx);
+
+  // Player bullets
+  for (const b of playerBullets) b.draw(ctx);
+
+  // Muzzle flashes (behind enemies)
+  for (const f of muzzleFlashes) f.draw(ctx);
+
+  // Enemies
+  for (const e of enemies) e.draw(ctx);
+
+  // Shell casings
+  for (const s of shellCasings) s.draw(ctx);
+
+  // Player trail
+  for (const t of player.trail) {
+    ctx.globalAlpha = t.life / 0.3 * 0.3;
+    ctx.fillStyle = '#00aaff';
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, player.size * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Player
+  ctx.save();
+  ctx.translate(player.x, player.y);
+
+  const glowGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, player.size * 2);
+  const glowC = player.invincible > 0 ? 'rgba(255,100,100,0.3)' : 'rgba(0,170,255,0.3)';
+  glowGrad.addColorStop(0, glowC);
+  glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glowGrad;
+  ctx.fillRect(-player.size*2, -player.size*2, player.size*4, player.size*4);
+
+  if (player.invincible > 0 && Math.floor(player.invincible * 20) % 2 === 0) {
+    ctx.globalAlpha = 0.3;
+  }
+
+  // Ship body - draw player image
+  const imgSize = player.size * 2.2;
+  ctx.drawImage(playerImg, -imgSize / 2, -imgSize / 2, imgSize, imgSize);
+
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // Particles (on top)
+  for (const p of particles) p.draw(ctx);
+
+  // Floating texts
+  for (const ft of floatingTexts) ft.draw(ctx);
+
+  // Pause overlay
+  if (state === 'paused') {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 36px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('\u6682\u505C\u4E2D', W/2, H/2 - 10);
+    ctx.font = '16px Consolas, monospace';
+    ctx.fillStyle = '#aaa';
+    ctx.fillText('\u6309 P \u7EE7\u7EED', W/2, H/2 + 30);
+  }
+
+  ctx.restore();
+}
+
+// ============================================================
+//  Game Over
+// ============================================================
+function gameOver() {
+  state = 'gameover';
+  playSound('gameover');
+  spawnParticles(player.x, player.y, '#00aaff', 40, 400, 1.0);
+  spawnParticles(player.x, player.y, '#ff4444', 40, 300, 1.2);
+  spawnParticles(player.x, player.y, '#ffffff', 20, 200, 0.8);
+  shakeIntensity = 20;
+
+  document.getElementById('gameOverScreen').style.display = 'flex';
+  document.getElementById('finalScore').textContent = score;
+  document.getElementById('gameOverStats').innerHTML =
+    `\u6CE2\u6570: ${wave} | \u5403\u6389\u5B50\u5F39: ${totalEaten} | \u6700\u9AD8\u8FDE\u51FB: ${maxCombo} | \u5B58\u6D3B\u65F6\u95F4: ${Math.floor(gameTime)}\u79D2`;
+}
+
+// ============================================================
+//  Main Loop
+// ============================================================
+function gameLoop(timestamp) {
+  if (lastTime === 0) lastTime = timestamp;
+  let dt = (timestamp - lastTime) / 1000;
+  lastTime = timestamp;
+  if (dt > 0.05) dt = 0.05;
+
+  if (state === 'playing') gameUpdate(dt);
+
+  gameDraw();
+
+  if (state === 'playing' || state === 'paused') {
+    document.getElementById('scoreDisplay').textContent = score;
+    document.getElementById('waveDisplay').textContent = wave;
+    document.getElementById('hp-fill').style.width = `${Math.max(0, player.hp / player.maxHp * 100)}%`;
+    document.getElementById('bulletsEaten').textContent = `${totalEaten} / ${totalBullets}`;
+    if (combo >= 3) {
+      document.getElementById('comboDisplay').textContent = `\u8FDE\u51FB x${combo}`;
+      document.getElementById('comboDisplay').style.color = combo >= 10 ? '#ff00ff' : combo >= 7 ? '#ff8800' : '#ffff00';
+    } else {
+      document.getElementById('comboDisplay').textContent = '';
+    }
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ============================================================
+//  UI Events
+// ============================================================
+document.getElementById('startBtn').addEventListener('click', () => {
+  ensureAudio();
+  document.getElementById('startScreen').style.display = 'none';
+  state = 'playing';
+  resetGame();
+});
+document.getElementById('restartBtn').addEventListener('click', () => {
+  ensureAudio();
+  document.getElementById('gameOverScreen').style.display = 'none';
+  state = 'playing';
+  resetGame();
+});
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
